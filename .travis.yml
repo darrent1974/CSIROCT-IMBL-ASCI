@@ -13,6 +13,8 @@ deploy:
   provider: pypi
   user: __token__
   password: TOKEN_REMOVED
+  distributions: bdist_wheel
+  skip_existing: true
   on:
     tags: true
 notifications:

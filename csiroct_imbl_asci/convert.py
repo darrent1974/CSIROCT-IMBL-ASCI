@@ -6,8 +6,6 @@ import logging
 import numpy
 import csiroct_imbl_asci.xtract as xtract
 
-from tifffile import imsave
-
 """Module constants"""
 file_imbl_h5_flat = 'BG_BEFORE.hdf'
 file_imbl_h5_dark = 'DF_BEFORE.hdf'
@@ -53,7 +51,7 @@ def convert_xv_to_xtract_hdf5(file_flat, file_dark, file_sample_xv,
     arr_dark = None
 
     # Cacluate the required max read buffer in bytes
-    max_buffer_size = read_buffer_gb * (1024 ** 3)
+    max_buffer_size = int(read_buffer_gb * (1024 ** 3))
 
     # Open input IMBL (EPICS) flat HDF5 file
     with h5py.File(file_flat, 'r') as in_flat:
@@ -98,25 +96,17 @@ def convert_xv_to_xtract_hdf5(file_flat, file_dark, file_sample_xv,
                      dset_sample.shape[2] *
                      dset_sample.dtype.itemsize)
 
-        buffer_time_points = max_buffer_size // (proj_size * time_points)
-        adjusted_buffer_size = buffer_time_points * (proj_size * time_points)
+        # Read whole groups of time points, so that every partition
+        # starts at time point 0 and each time point gets the same
+        # number of projections from it. Always read at least one group,
+        # even if it is larger than the requested buffer.
+        groups_per_partition = max(
+            1, max_buffer_size // (proj_size * time_points))
+        partition_size = groups_per_partition * time_points
 
-        # Size of the sample in bytes
-        sample_size = max_proj_idx * proj_size
-
-        # Compute how many partitions the sample set will
-        # need to be split into based on the size of the
-        # desired read buffer
-        num_partitions = sample_size // adjusted_buffer_size
-
-        # Account for left-overs
-        if (sample_size % adjusted_buffer_size) > 0:
-            num_partitions += 1
-
-        # Construct an array of projections partitioned to
-        # fit within the specified read buffer
-        proj_partitions = numpy.array_split(numpy.arange(max_proj_idx),
-                                            num_partitions)
+        proj_partitions = [
+            numpy.arange(start, min(start + partition_size, max_proj_idx))
+            for start in range(0, max_proj_idx, partition_size)]
 
         logging.debug('Number of partitions: %d', len(proj_partitions))
 
@@ -201,13 +191,7 @@ def convert_xv_to_xtract_hdf5(file_flat, file_dark, file_sample_xv,
                 # contiguous copy rather than using a view and specifying
                 # a source selection in the call to write_direct below
                 arr_proj_time_point = arr_proj_part[
-                    index_file:
-                    proj_part.size - time_points + index_file:
-                    time_points].copy()
-
-                # if index_file == 0:
-                #   imsave('proj_{0}_{1}'.format(index_file,part_idx),
-                #           arr_proj_time_point[0])
+                    index_file::time_points].copy()
 
                 # Determine the how many projections are in the
                 # associated view for this time point

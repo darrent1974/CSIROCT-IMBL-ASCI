@@ -77,7 +77,7 @@ def create_config_dictionary(file_config) -> dict:
     dict
         Dictionary of key/value pairs
     """
-    raise NotImplemented()
+    raise NotImplementedError()
 
 
 def execute(cmd):
